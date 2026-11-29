@@ -1,4 +1,4 @@
--- MediBook schema (Section 4 of the project document)
+
 CREATE DATABASE clinic_system;
 USE clinic_system;
 
