@@ -1,8 +1,4 @@
-"""Doctor & Schedule Service (port 5002). Calls no other service.
 
-Endpoints: /health, GET doctors, GET doctor, GET doctor slots, GET slot,
-PUT slot reserve, PUT slot release.
-"""
 from datetime import datetime
 
 import mysql.connector
