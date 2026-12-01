@@ -3,7 +3,7 @@ import re
 import mysql.connector
 import requests
 from flask import Flask, jsonify, request
-from werkzeug.security import generate_password_hash
+from werkzeug.security import generate_password_hash , check_password_hash
 
 import config
 
@@ -121,6 +121,114 @@ def register():
         "completed_visits": 0,
     }), 201
 
+@app.post("/api/patients/login")
+def login():
+    data = request.get_json(silent=True)
+    if not isinstance(data, dict):
+        return error_response("VALIDATION_ERROR", "JSON body is required", 400)
 
+    email = data.get("email")
+    password = data.get("password")
+
+    if not isinstance(email, str) or not email.strip() \
+            or not isinstance(password, str) or not password:
+        return error_response("VALIDATION_ERROR", "Email and password are required", 400)
+
+    email = email.strip().lower()  
+
+    conn = None
+    try:
+        conn = get_db()
+        cursor = conn.cursor(dictionary=True)
+        cursor.execute(
+            "SELECT patient_id, name, password_hash FROM patients WHERE email = %s",
+            (email,)
+        )
+        patient = cursor.fetchone()
+
+        if not patient or not check_password_hash(patient["password_hash"], password):
+            return error_response("INVALID_CREDENTIALS", "Invalid email or password", 401)
+
+        return jsonify({
+            "patient_id": patient["patient_id"],
+            "name": patient["name"]
+        }), 200
+
+    except mysql.connector.Error:
+        return error_response("SERVICE_UNAVAILABLE", "Database is unavailable", 503)
+
+    finally:
+        if conn is not None and conn.is_connected():
+            conn.close()
+
+
+@app.get("/api/patients/<int:patient_id>")
+def get_patient(patient_id):
+    conn = None
+    try:
+        conn = get_db()
+        cursor = conn.cursor(dictionary=True)
+        cursor.execute(
+            """
+            SELECT patient_id, name, email, phone, insurance_plan_code, completed_visits
+            FROM patients
+            WHERE patient_id = %s
+            """,
+            (patient_id,)
+        )
+        patient = cursor.fetchone()
+
+        if not patient:
+            return error_response("NOT_FOUND", "Patient not found", 404)
+
+        return jsonify(patient), 200
+
+    except mysql.connector.Error:
+        return error_response("SERVICE_UNAVAILABLE", "Database is unavailable", 503)
+
+    finally:
+        if conn is not None and conn.is_connected():
+            conn.close()
+
+
+@app.put("/api/patients/<int:patient_id>/visits")
+def update_patient_visits(patient_id):
+    conn = None
+    try:
+        conn = get_db()
+        cursor = conn.cursor(dictionary=True)
+        cursor.execute(
+            """
+            UPDATE patients
+            SET completed_visits = completed_visits + 1
+            WHERE patient_id = %s
+            """,
+            (patient_id,)
+        )
+
+        if cursor.rowcount == 0:
+            return error_response("NOT_FOUND", "Patient not found", 404)
+
+        conn.commit()
+
+        cursor.execute(
+            "SELECT completed_visits FROM patients WHERE patient_id = %s",
+            (patient_id,)
+        )
+        row = cursor.fetchone()
+        return jsonify({
+            "patient_id": patient_id,
+            "completed_visits": row["completed_visits"]
+        }), 200
+
+    except mysql.connector.Error:
+        if conn is not None:
+            conn.rollback()
+        return error_response("SERVICE_UNAVAILABLE", "Database is unavailable", 503)
+
+    finally:
+        if conn is not None and conn.is_connected():
+            conn.close()
+            
 if __name__ == "__main__":
     app.run(host="0.0.0.0", port=config.PORT, debug=False)
