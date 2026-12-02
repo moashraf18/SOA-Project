@@ -13,3 +13,16 @@ __pycache__/
 # IDE files
 .vscode/
 .idea/
+
+# Java / Maven
+**/target/
+.idea/
+*.iml
+
+
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+.env
