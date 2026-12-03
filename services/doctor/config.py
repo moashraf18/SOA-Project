@@ -6,7 +6,7 @@ try:
 except ImportError:
     pass                  
 
-T = 0                      
+T = 9                     
 SERVICE_NAME = "doctor"
 PORT = 5002
 
