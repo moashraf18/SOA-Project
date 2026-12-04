@@ -1,14 +1,4 @@
-
 package com.medibook.servlet;
-
-import com.google.gson.JsonObject;
-import com.medibook.util.ServiceConfig;
-
-import jakarta.servlet.ServletException;
-import jakarta.servlet.annotation.WebServlet;
-import jakarta.servlet.http.HttpServlet;
-import jakarta.servlet.http.HttpServletRequest;
-import jakarta.servlet.http.HttpServletResponse;
 
 import java.io.IOException;
 import java.net.URI;
@@ -16,6 +6,16 @@ import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
 import java.time.Duration;
+
+import com.google.gson.JsonObject;
+import com.google.gson.JsonParser;
+import com.medibook.util.ServiceConfig;
+
+import jakarta.servlet.ServletException;
+import jakarta.servlet.annotation.WebServlet;
+import jakarta.servlet.http.HttpServlet;
+import jakarta.servlet.http.HttpServletRequest;
+import jakarta.servlet.http.HttpServletResponse;
 
 @WebServlet("/register")
 public class RegisterServlet extends HttpServlet {
@@ -32,136 +32,89 @@ public class RegisterServlet extends HttpServlet {
         String email = request.getParameter("email");
         String phone = request.getParameter("phone");
         String password = request.getParameter("password");
-
-        String insurancePlanCode =
-                request.getParameter("insurance_plan_code");
-
+        String insurancePlanCode = request.getParameter("insurance_plan_code");
 
         // 2. Validate input data
-
         if (name == null || name.trim().isEmpty()) {
-            writeError(response, 400,
-                    "VALIDATION_ERROR", "Name is required");
+            forwardError(request, response, "Name is required");
             return;
         }
 
         if (email == null || !email.contains("@")) {
-            writeError(response, 400,
-                    "VALIDATION_ERROR", "Invalid email");
+            forwardError(request, response, "Invalid email");
             return;
         }
 
         if (phone == null || !phone.matches("01\\d{9}")) {
-            writeError(response, 400,
-                    "VALIDATION_ERROR", "Invalid phone number");
+            forwardError(request, response, "Invalid phone number (must be 11 digits starting with 01)");
             return;
         }
 
         if (password == null || password.length() < 6) {
-            writeError(response, 400,
-                    "VALIDATION_ERROR",
-                    "Password must be at least 6 characters");
+            forwardError(request, response, "Password must be at least 6 characters");
             return;
         }
 
-
         // 3. Create JSON object
-
         JsonObject patientData = new JsonObject();
-
-        patientData.addProperty("name", name);
-        patientData.addProperty("email", email);
-        patientData.addProperty("phone", phone);
+        patientData.addProperty("name", name.trim());
+        patientData.addProperty("email", email.trim());
+        patientData.addProperty("phone", phone.trim());
         patientData.addProperty("password", password);
 
-        if (insurancePlanCode != null
-                && !insurancePlanCode.trim().isEmpty()) {
-
-            patientData.addProperty(
-                    "insurance_plan_code",
-                    insurancePlanCode
-            );
+        if (insurancePlanCode != null && !insurancePlanCode.trim().isEmpty()) {
+            patientData.addProperty("insurance_plan_code", insurancePlanCode.trim().toUpperCase());
         }
 
-
-        // 4. Convert JSON object to String
-
-        String jsonBody = patientData.toString();
-
-
-        // 5. Create HTTP Client
-
+        // 4. Create HTTP Client & Request
         HttpClient client = HttpClient.newBuilder()
                 .connectTimeout(Duration.ofSeconds(3))
                 .build();
 
-
-        // 6. Create HTTP Request
-
         HttpRequest httpRequest = HttpRequest.newBuilder()
                 .uri(URI.create(ServiceConfig.PATIENT_REGISTER_URL))
                 .header("Content-Type", "application/json")
-                .timeout(Duration.ofSeconds(3))
-                .POST(HttpRequest.BodyPublishers.ofString(jsonBody))
+                .timeout(Duration.ofSeconds(5))
+                .POST(HttpRequest.BodyPublishers.ofString(patientData.toString()))
                 .build();
 
-
-        // 7. Send request and handle response
-
+        // 5. Send request and handle response
         try {
-
             HttpResponse<String> serviceResponse =
-                    client.send(
-                            httpRequest,
-                            HttpResponse.BodyHandlers.ofString()
-                    );
+                    client.send(httpRequest, HttpResponse.BodyHandlers.ofString());
 
             int statusCode = serviceResponse.statusCode();
             String responseBody = serviceResponse.body();
 
-            response.setStatus(statusCode);
-            response.setContentType("application/json");
-            response.setCharacterEncoding("UTF-8");
+            if (statusCode == 201) {
+                // Success: redirect to login page
+                response.sendRedirect(request.getContextPath() + "/login.jsp?registered=1");
+            } else {
+                // Extract error message from Python JSON response
+                String errorMsg = "Registration failed.";
+                try {
+                    JsonObject json = JsonParser.parseString(responseBody).getAsJsonObject();
+                    if (json.has("error")) {
+                        errorMsg = json.getAsJsonObject("error").get("message").getAsString();
+                    }
+                } catch (Exception ignored) {}
 
-            response.getWriter().write(responseBody);
+                forwardError(request, response, errorMsg);
+            }
 
         } catch (IOException e) {
-
-            writeError(response, 503,
-                    "SERVICE_UNAVAILABLE",
-                    "Patient service is temporarily unavailable");
-
+            forwardError(request, response, "Patient service (5004) is temporarily unavailable.");
         } catch (InterruptedException e) {
-
             Thread.currentThread().interrupt();
-
-            writeError(response, 503,
-                    "SERVICE_UNAVAILABLE",
-                    "Patient service request was interrupted");
+            forwardError(request, response, "Patient service request was interrupted.");
         }
     }
 
-
-    // 8. Helper method for JSON error responses
-
-    private void writeError(HttpServletResponse response,
-                            int status,
-                            String code,
-                            String message) throws IOException {
-
-        response.setStatus(status);
-        response.setContentType("application/json");
-        response.setCharacterEncoding("UTF-8");
-
-        JsonObject errorDetails = new JsonObject();
-
-        errorDetails.addProperty("code", code);
-        errorDetails.addProperty("message", message);
-
-        JsonObject errorResponse = new JsonObject();
-
-        errorResponse.add("error", errorDetails);
-
-        response.getWriter().write(errorResponse.toString());
+    // Helper method to show error inside register.jsp
+    private void forwardError(HttpServletRequest request,
+                              HttpServletResponse response,
+                              String message) throws ServletException, IOException {
+        request.setAttribute("error", message);
+        request.getRequestDispatcher("/register.jsp").forward(request, response);
     }
 }

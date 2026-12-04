@@ -1,4 +1,3 @@
-
 <%@ page contentType="text/html;charset=UTF-8" language="java" %>
 
 <!DOCTYPE html>
@@ -47,6 +46,17 @@
             margin-bottom: 25px;
         }
 
+        .error-box {
+            background-color: #fee2e2;
+            color: #dc2626;
+            border: 1px solid #fca5a5;
+            padding: 10px 14px;
+            border-radius: 6px;
+            margin-bottom: 18px;
+            font-size: 14px;
+            text-align: center;
+        }
+
         .form-group {
             margin-bottom: 16px;
         }
@@ -93,6 +103,12 @@
             color: #64748b;
             font-size: 14px;
         }
+
+        .login-link a {
+            color: #2563eb;
+            text-decoration: none;
+            font-weight: bold;
+        }
     </style>
 </head>
 
@@ -103,6 +119,10 @@
     <h1>MediBook</h1>
 
     <p class="subtitle">Create your patient account</p>
+
+    <% if (request.getAttribute("error") != null) { %>
+        <div class="error-box"><%= request.getAttribute("error") %></div>
+    <% } %>
 
     <form action="${pageContext.request.contextPath}/register"
           method="POST">
@@ -159,7 +179,7 @@
     </form>
 
     <p class="login-link">
-        Already have an account? Login
+        Already have an account? <a href="${pageContext.request.contextPath}/login.jsp">Login</a>
     </p>
 
 </div>
