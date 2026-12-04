@@ -1,6 +1,11 @@
 <%@ page contentType="text/html;charset=UTF-8" language="java" %>
 <%@ page import="java.util.*" %>
 <%
+    if (session.getAttribute("patient_id") == null) {
+        response.sendRedirect(request.getContextPath() + "/login.jsp");
+        return;
+    }
+
     Map doctor = (Map) request.getAttribute("doctor");
     List slots = (List) request.getAttribute("slots");
     String selectedDate = (String) request.getAttribute("selectedDate");

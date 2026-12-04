@@ -68,15 +68,16 @@
             font-weight: bold;
         }
 
-        input {
+        input, select {
             width: 100%;
             padding: 11px;
             border: 1px solid #cbd5e1;
             border-radius: 6px;
             font-size: 14px;
+            background-color: white;
         }
 
-        input:focus {
+        input:focus, select:focus {
             outline: none;
             border-color: #2563eb;
         }
@@ -168,10 +169,12 @@
                 Insurance Plan (Optional)
             </label>
 
-            <input type="text"
-                   id="insurance_plan_code"
-                   name="insurance_plan_code"
-                   placeholder="Example: GOLD">
+            <select id="insurance_plan_code" name="insurance_plan_code">
+                <option value="">None (No Insurance)</option>
+                <option value="BASIC">BASIC</option>
+                <option value="GOLD">GOLD</option>
+                <option value="STAFF">STAFF</option>
+            </select>
         </div>
 
         <button type="submit">Create Account</button>

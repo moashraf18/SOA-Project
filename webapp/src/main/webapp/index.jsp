@@ -1,6 +1,11 @@
 <%@ page contentType="text/html;charset=UTF-8" language="java" %>
 <%@ page import="java.util.*" %>
 <%
+    if (session.getAttribute("patient_id") == null) {
+        response.sendRedirect(request.getContextPath() + "/login.jsp");
+        return;
+    }
+
     if (request.getAttribute("doctors") == null) {
         response.sendRedirect(request.getContextPath() + "/doctors");
         return;
@@ -26,7 +31,7 @@
 </head>
 <body>
 <div class="nav">
-    <div><strong>MediBook Clinic System</strong></div>
+    <div><strong>MediBook-9 Clinic System</strong></div>
     <div>
         <% if (patientName != null) { %>
             <span>Welcome, <%= patientName %></span>
@@ -44,9 +49,9 @@
     <select name="specialty" id="specialty" onchange="this.form.submit()">
         <option value="">All Specialties</option>
         <option value="Cardiology" <%= "Cardiology".equals(selectedSpecialty) ? "selected" : "" %>>Cardiology</option>
+        <option value="Dentistry" <%= "Dentistry".equals(selectedSpecialty) ? "selected" : "" %>>Dentistry</option>
         <option value="Dermatology" <%= "Dermatology".equals(selectedSpecialty) ? "selected" : "" %>>Dermatology</option>
         <option value="ENT" <%= "ENT".equals(selectedSpecialty) ? "selected" : "" %>>ENT</option>
-        <option value="General Medicine" <%= "General Medicine".equals(selectedSpecialty) ? "selected" : "" %>>General Medicine</option>
         <option value="Pediatrics" <%= "Pediatrics".equals(selectedSpecialty) ? "selected" : "" %>>Pediatrics</option>
     </select>
 </form>
