@@ -1,5 +1,3 @@
-from datetime import datetime
-
 from flask import Flask, jsonify, request
 import mysql.connector
 
@@ -85,4 +83,4 @@ def get_insurance_plan(plan_code):
             conn.close()
 
 if __name__ == "__main__":
-    app.run(host="0.0.0.0", port=5003, debug=True)
+    app.run(host="0.0.0.0", port=config.PORT, debug=False)

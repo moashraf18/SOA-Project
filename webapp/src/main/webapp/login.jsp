@@ -118,6 +118,12 @@
 
     <p class="subtitle">Login to your patient account</p>
 
+    <% if ("1".equals(request.getParameter("registered"))) { %>
+        <div class="error-message" style="color:#166534;background-color:#dcfce7;">
+            Account created. Please log in.
+        </div>
+    <% } %>
+
     <% if (request.getAttribute("errorMessage") != null) { %>
         <div class="error-message">
             <%= request.getAttribute("errorMessage") %>

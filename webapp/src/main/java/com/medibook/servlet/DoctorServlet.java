@@ -28,6 +28,11 @@ public class DoctorServlet extends HttpServlet {
 
     @Override
     protected void doGet(HttpServletRequest req, HttpServletResponse resp) throws ServletException, IOException {
+        if (req.getSession(false) == null || req.getSession(false).getAttribute("patient_id") == null) {
+            resp.sendRedirect(req.getContextPath() + "/login.jsp");
+            return;
+        }
+
         String specialty = req.getParameter("specialty");
         String url = ServiceConfig.DOCTOR_SERVICE_URL + "/api/doctors";
 

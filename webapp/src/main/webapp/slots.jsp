@@ -29,7 +29,7 @@
 
 <div class="card">
     <h2><%= doctor.get("name") %></h2>
-    <p><strong>Specialty:</strong> <%= doctor.get("specialty") %> | <strong>Fee:</strong> <%= doctor.get("consultation_fee") %> EGP</p>
+    <p><strong>Specialty:</strong> <%= doctor.get("specialty") %> | <strong>Fee:</strong> <%= String.format("%.2f EGP", ((Number) doctor.get("consultation_fee")).doubleValue()) %></p>
 </div>
 
 <form method="get" action="slots" style="margin-bottom: 15px;">
@@ -40,26 +40,36 @@
     <a href="slots?doctor_id=<%= doctorId %>">Reset</a>
 </form>
 
+<%
+    Map<String, List<Map>> byDate = new LinkedHashMap<>();
+    if (slots != null) {
+        for (Object obj : slots) {
+            Map slot = (Map) obj;
+            String d = String.valueOf(slot.get("slot_date"));
+            byDate.computeIfAbsent(d, k -> new ArrayList<>()).add(slot);
+        }
+    }
+    if (byDate.isEmpty()) {
+%>
+<p>No available slots found.</p>
+<% } else {
+    for (Map.Entry<String, List<Map>> e : byDate.entrySet()) { %>
+<h3><%= e.getKey() %></h3>
 <table>
     <tr>
         <th>Slot ID</th>
-        <th>Date</th>
         <th>Start Time</th>
         <th>Status</th>
     </tr>
-    <% if (slots != null && !slots.isEmpty()) {
-        for (Object obj : slots) {
-            Map slot = (Map) obj; %>
+    <% for (Map slot : e.getValue()) { %>
     <tr>
-        <td><%= ((Double) slot.get("slot_id")).intValue() %></td>
-        <td><%= slot.get("slot_date") %></td>
+        <td><%= ((Number) slot.get("slot_id")).intValue() %></td>
         <td><%= slot.get("start_time") %></td>
         <td style="color: green; font-weight: bold;"><%= slot.get("status") %></td>
     </tr>
-    <%  }
-    } else { %>
-    <tr><td colspan="4">No available slots found.</td></tr>
     <% } %>
 </table>
+<br>
+<% } } %>
 </body>
 </html>

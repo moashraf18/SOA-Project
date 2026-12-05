@@ -55,7 +55,7 @@ def register():
         return error_response("VALIDATION_ERROR", "Name must not be empty", 400)
     if not isinstance(email, str) or "@" not in email:
         return error_response("VALIDATION_ERROR", "Email must contain @", 400)
-    if not isinstance(phone, str) or not re.fullmatch(r"01\d{9}", phone):
+    if not isinstance(phone, str) or not re.fullmatch(r"01[0-9]{9}", phone):
         return error_response(
             "VALIDATION_ERROR", "Phone must be 11 digits starting with 01", 400)
     if not isinstance(password, str) or len(password) < 6:

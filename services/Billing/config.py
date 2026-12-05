@@ -1,7 +1,7 @@
 import os
 
 T = 9
-SERVICE_NAME = "Billing"
+SERVICE_NAME = "billing"
 PORT = 5003
 
 DB_CONFIG = {

@@ -29,11 +29,24 @@ public class SlotServlet extends HttpServlet {
 
     @Override
     protected void doGet(HttpServletRequest req, HttpServletResponse resp) throws ServletException, IOException {
+        if (req.getSession(false) == null || req.getSession(false).getAttribute("patient_id") == null) {
+            resp.sendRedirect(req.getContextPath() + "/login.jsp");
+            return;
+        }
+
         String doctorId = req.getParameter("doctor_id");
         String date = req.getParameter("date");
 
         if (doctorId == null || doctorId.trim().isEmpty()) {
             resp.sendRedirect(req.getContextPath() + "/doctors");
+            return;
+        }
+
+        try {
+            doctorId = String.valueOf(Integer.parseInt(doctorId.trim()));
+        } catch (NumberFormatException e) {
+            req.setAttribute("errorMessage", "Invalid doctor id.");
+            req.getRequestDispatcher("/error.jsp").forward(req, resp);
             return;
         }
 

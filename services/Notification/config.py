@@ -1,3 +1,3 @@
 T = 9                  
-SERVICE_NAME = "Notification"
+SERVICE_NAME = "notification"
 PORT = 5005

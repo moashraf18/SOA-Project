@@ -70,7 +70,7 @@
     <tr>
         <td><%= doc.get("name") %></td>
         <td><%= doc.get("specialty") %></td>
-        <td><%= doc.get("consultation_fee") %></td>
+        <td><%= String.format("%.2f EGP", ((Number) doc.get("consultation_fee")).doubleValue()) %></td>
         <td><a class="btn" href="slots?doctor_id=<%= id %>">View Available Slots</a></td>
     </tr>
     <% } %>

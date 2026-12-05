@@ -26,3 +26,5 @@ __pycache__/
 .venv/
 venv/
 .env
+# Local launcher (machine-specific paths)
+run_all.bat
