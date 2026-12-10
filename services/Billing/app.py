@@ -16,7 +16,7 @@ class ApiError(Exception):
 
 
 def error_response(code, message, status):
-    """The one error format used by every service."""
+    
     return jsonify({"error": {"code": code, "message": message}}), status
 
 
