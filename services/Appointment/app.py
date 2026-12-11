@@ -1,10 +1,18 @@
 from datetime import datetime
-
+import mysql.connector
 from flask import Flask, jsonify, request
-
+import requests
 import config
 
 app = Flask(__name__)
+
+class ApiError(Exception):
+    def __init__(self, code, message, status):
+        self.code, self.message, self.status = code, message, status
+
+@app.errorhandler(ApiError)
+def handle_api_error(e):
+    return error_response(e.code, e.message, e.status)
 
 def error_response(code, message, status):
     return jsonify({"error": {"code": code, "message": message}}), status
@@ -23,6 +31,240 @@ def handle_405(e):
 @app.errorhandler(500)
 def handle_500(e):
     return error_response("INTERNAL_ERROR", "Unexpected server error", 500)
+
+
+def get_db():
+    return mysql.connector.connect(**config.DB_CONFIG)
+
+
+def call_service(label, url, not_found_message):
+    try:
+        resp = requests.get(url, timeout=config.REQUEST_TIMEOUT)
+    except requests.exceptions.RequestException:
+        raise ApiError("SERVICE_UNAVAILABLE", f"{label} service is unavailable", 503)
+
+    if resp.status_code == 404:
+        raise ApiError("NOT_FOUND", not_found_message, 404)
+
+    if resp.status_code != 200:
+        raise ApiError("SERVICE_UNAVAILABLE", f"{label} service returned an error", 503)
+
+    try:
+        return resp.json()
+    except ValueError:
+        raise ApiError("SERVICE_UNAVAILABLE", f"{label} service sent an invalid reply", 503)
+
+
+def put_service(label, url):
+    try:
+        resp = requests.put(url, timeout=config.REQUEST_TIMEOUT)
+    except requests.exceptions.RequestException:
+        raise ApiError("SERVICE_UNAVAILABLE", f"{label} service is unavailable", 503)
+
+    try:
+        data = resp.json()
+    except ValueError:
+        raise ApiError("SERVICE_UNAVAILABLE", f"{label} service sent an invalid reply", 503)
+
+    if resp.status_code == 200:
+        return data
+
+    if isinstance(data, dict) and "error" in data:
+        error = data["error"]
+        raise ApiError(
+            error.get("code", "SERVICE_UNAVAILABLE"),
+            error.get("message", f"{label} service returned an error"),
+            resp.status_code
+        )
+
+    raise ApiError("SERVICE_UNAVAILABLE", f"{label} service returned an error", 503)
+
+def post_service(label, url, payload):
+    try:
+        resp = requests.post(
+            url,
+            json=payload,
+            timeout=config.REQUEST_TIMEOUT
+        )
+    except requests.exceptions.RequestException:
+        raise ApiError("SERVICE_UNAVAILABLE", f"{label} service is unavailable", 503)
+
+    try:
+        data = resp.json()
+    except ValueError:
+        raise ApiError("SERVICE_UNAVAILABLE", f"{label} service sent an invalid reply", 503)
+
+    if resp.status_code in (200, 201):
+        return data
+
+    if isinstance(data, dict) and "error" in data:
+        error = data["error"]
+        raise ApiError(
+            error.get("code", "SERVICE_UNAVAILABLE"),
+            error.get("message", f"{label} service returned an error"),
+            resp.status_code
+        )
+
+    raise ApiError("SERVICE_UNAVAILABLE", f"{label} service returned an error", 503)
+
+def need_int(body, field):
+    value = body.get(field) if isinstance(body, dict) else None
+
+    if isinstance(value, bool) or not isinstance(value, int) or value <= 0:
+        raise ApiError("VALIDATION_ERROR", f"{field} is required and must be a positive integer", 400)
+
+    return value
+
+
+@app.post("/api/appointments/book")
+def book_appointment():
+    body = request.get_json(silent=True)
+
+    if not isinstance(body, dict):
+        raise ApiError("VALIDATION_ERROR", "Request body must be a JSON object", 400)
+
+    patient_id = need_int(body, "patient_id")
+    doctor_id = need_int(body, "doctor_id")
+    slot_id = need_int(body, "slot_id")
+
+    reason = body.get("reason", "")
+
+    if reason is None:
+        reason = ""
+
+    if not isinstance(reason, str) or len(reason) > 255:
+        raise ApiError("VALIDATION_ERROR", "reason must be a string with maximum 255 characters", 400)
+
+    # Check if patient exists
+    call_service(
+        "Patient",
+        f"{config.PATIENT_URL}/api/patients/{patient_id}",
+        "Patient not found"
+    )
+
+    # Check if slot exists
+    slot = call_service(
+        "Doctor",
+        f"{config.DOCTOR_URL}/api/slots/{slot_id}",
+        "Slot not found"
+    )
+
+    # Check if slot belongs to the requested doctor
+    if slot["doctor_id"] != doctor_id:
+        raise ApiError(
+            "VALIDATION_ERROR",
+            "The selected slot does not belong to this doctor",
+            400
+        )
+    
+    # Get doctor details
+    doctor = call_service(
+        "Doctor",
+        f"{config.DOCTOR_URL}/api/doctors/{doctor_id}",
+        "Doctor not found"
+    )
+
+    # Reserve the slot
+    put_service(
+        "Doctor",
+        f"{config.DOCTOR_URL}/api/slots/{slot_id}/reserve"
+    )
+
+    # Insert appointment into database
+    db = get_db()
+    cursor = db.cursor()
+
+    cursor.execute(
+        """
+        INSERT INTO appointments
+        (patient_id, doctor_id, slot_id, reason, status)
+        VALUES (%s, %s, %s, %s, %s)
+        """,
+        (patient_id, doctor_id, slot_id, reason, "CONFIRMED")
+    )
+
+    db.commit()
+    appointment_id = cursor.lastrowid
+
+    cursor.close()
+    db.close()
+
+    # Create invoice through Billing Service
+    try:
+        invoice = post_service(
+            "Billing",
+            f"{config.BILLING_URL}/api/billing/invoices",
+            {
+                "appointment_id": appointment_id,
+                "patient_id": patient_id,
+                "doctor_id": doctor_id
+            }
+        )
+
+    except ApiError:
+        # Release the reserved slot
+        try:
+            put_service(
+                "Doctor",
+                f"{config.DOCTOR_URL}/api/slots/{slot_id}/release"
+            )
+        except ApiError:
+            pass
+
+        # Cancel the appointment
+        db = get_db()
+        cursor = db.cursor()
+
+        cursor.execute(
+            "UPDATE appointments SET status = %s WHERE appointment_id = %s",
+            ("CANCELLED", appointment_id)
+        )
+
+        db.commit()
+        cursor.close()
+        db.close()
+
+        raise ApiError(
+            "SERVICE_UNAVAILABLE",
+            "Billing service is unavailable. Appointment was cancelled.",
+            503
+        )
+    
+    # Send confirmation notification
+    notification_status = "SENT"
+    try:
+        post_service(
+            "Notification",
+            f"{config.NOTIFICATION_URL}/api/notifications/send",
+            {
+                "appointment_id": appointment_id,
+                "type": "CONFIRMED"
+            }
+        )
+    except ApiError:
+        notification_status = "FAILED"
+
+     # Return booking details
+    return jsonify({
+        "appointment_id": appointment_id,
+        "status": "CONFIRMED",
+        "doctor": {
+            "doctor_id": doctor["doctor_id"],
+            "name": doctor["name"],
+            "room": doctor["room"]
+        },
+        "slot": {
+            "slot_id": slot["slot_id"],
+            "slot_date": slot["slot_date"],
+            "start_time": slot["start_time"]
+        },
+        "invoice": {
+            "total": invoice["total"],
+            "insurance_covered": invoice["insurance_covered"],
+            "booking_fee": invoice["booking_fee"]
+        },
+        "notification": notification_status
+    }), 201
 
 
 @app.get("/health")

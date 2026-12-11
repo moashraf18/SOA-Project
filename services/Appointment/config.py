@@ -1,3 +1,21 @@
+
+import os
+
 T = 9
 SERVICE_NAME = "appointment"
 PORT = 5001
+
+DB_CONFIG = {
+    "host": os.environ.get("DB_HOST", "127.0.0.1"),
+    "port": int(os.environ.get("DB_PORT", "3306")),
+    "user": os.environ.get("DB_USER", "clinic_user"),
+    "password": os.environ.get("DB_PASSWORD", "choose_a_password"),
+    "database": os.environ.get("DB_NAME", "clinic_system"),
+}
+
+PATIENT_URL = os.environ.get("PATIENT_URL", "http://localhost:5004")
+DOCTOR_URL = os.environ.get("DOCTOR_URL", "http://localhost:5002")
+BILLING_URL = os.environ.get("BILLING_URL", "http://localhost:5003")
+NOTIFICATION_URL = os.environ.get("NOTIFICATION_URL", "http://localhost:5005")
+
+REQUEST_TIMEOUT = 3
