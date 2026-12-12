@@ -9,8 +9,8 @@ BOOKING_FEE = 20 + T
 LOYALTY_THRESHOLD = 3 + (T % 3)        
 LOYALTY_PERCENT = 10                    
 
-DOCTOR_URL = os.environ.get("DOCTOR_URL", "http://localhost:5002")
-PATIENT_URL = os.environ.get("PATIENT_URL", "http://localhost:5004")
+DOCTOR_URL = os.environ.get("DOCTOR_URL", "http://127.0.0.1:5002")
+PATIENT_URL = os.environ.get("PATIENT_URL", "http://127.0.0.1:5004")
 REQUEST_TIMEOUT = 3
 
 DB_CONFIG = {

@@ -13,9 +13,9 @@ DB_CONFIG = {
     "database": os.environ.get("DB_NAME", "clinic_system"),
 }
 
-PATIENT_URL = os.environ.get("PATIENT_URL", "http://localhost:5004")
-DOCTOR_URL = os.environ.get("DOCTOR_URL", "http://localhost:5002")
-BILLING_URL = os.environ.get("BILLING_URL", "http://localhost:5003")
-NOTIFICATION_URL = os.environ.get("NOTIFICATION_URL", "http://localhost:5005")
+PATIENT_URL = os.environ.get("PATIENT_URL", "http://127.0.0.1:5004")
+DOCTOR_URL = os.environ.get("DOCTOR_URL", "http://127.0.0.1:5002")
+BILLING_URL = os.environ.get("BILLING_URL", "http://127.0.0.1:5003")
+NOTIFICATION_URL = os.environ.get("NOTIFICATION_URL", "http://127.0.0.1:5005")
 
 REQUEST_TIMEOUT = 3

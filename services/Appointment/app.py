@@ -6,13 +6,16 @@ import config
 
 app = Flask(__name__)
 
+
 class ApiError(Exception):
     def __init__(self, code, message, status):
         self.code, self.message, self.status = code, message, status
 
+
 @app.errorhandler(ApiError)
 def handle_api_error(e):
     return error_response(e.code, e.message, e.status)
+
 
 def error_response(code, message, status):
     return jsonify({"error": {"code": code, "message": message}}), status
@@ -79,6 +82,7 @@ def put_service(label, url):
 
     raise ApiError("SERVICE_UNAVAILABLE", f"{label} service returned an error", 503)
 
+
 def post_service(label, url, payload):
     try:
         resp = requests.post(
@@ -107,6 +111,7 @@ def post_service(label, url, payload):
 
     raise ApiError("SERVICE_UNAVAILABLE", f"{label} service returned an error", 503)
 
+
 def need_int(body, field):
     value = body.get(field) if isinstance(body, dict) else None
 
@@ -114,6 +119,19 @@ def need_int(body, field):
         raise ApiError("VALIDATION_ERROR", f"{field} is required and must be a positive integer", 400)
 
     return value
+
+
+def appointment_to_json(row):
+    return {
+        "appointment_id": row["appointment_id"],
+        "patient_id": row["patient_id"],
+        "doctor_id": row["doctor_id"],
+        "slot_id": row["slot_id"],
+        "reason": row["reason"],
+        "status": row["status"],
+        "created_at": row["created_at"].isoformat(sep=" ", timespec="seconds"),
+        "updated_at": row["updated_at"].isoformat(sep=" ", timespec="seconds"),
+    }
 
 
 @app.post("/api/appointments/book")
@@ -156,7 +174,7 @@ def book_appointment():
             "The selected slot does not belong to this doctor",
             400
         )
-    
+
     # Get doctor details
     doctor = call_service(
         "Doctor",
@@ -177,7 +195,7 @@ def book_appointment():
     cursor.execute(
         """
         INSERT INTO appointments
-        (patient_id, doctor_id, slot_id, reason, status)
+            (patient_id, doctor_id, slot_id, reason, status)
         VALUES (%s, %s, %s, %s, %s)
         """,
         (patient_id, doctor_id, slot_id, reason, "CONFIRMED")
@@ -229,7 +247,7 @@ def book_appointment():
             "Billing service is unavailable. Appointment was cancelled.",
             503
         )
-    
+
     # Send confirmation notification
     notification_status = "SENT"
     try:
@@ -244,7 +262,7 @@ def book_appointment():
     except ApiError:
         notification_status = "FAILED"
 
-     # Return booking details
+    # Return booking details
     return jsonify({
         "appointment_id": appointment_id,
         "status": "CONFIRMED",
@@ -265,6 +283,59 @@ def book_appointment():
         },
         "notification": notification_status
     }), 201
+
+
+@app.get("/api/appointments/<int:appointment_id>")
+def get_appointment(appointment_id):
+    conn = None
+    try:
+        conn = get_db()
+        cursor = conn.cursor(dictionary=True)
+        cursor.execute(
+            "SELECT appointment_id, patient_id, doctor_id, slot_id, reason, status, "
+            "created_at, updated_at FROM appointments WHERE appointment_id = %s",
+            (appointment_id,)
+        )
+        row = cursor.fetchone()
+    except mysql.connector.Error:
+        raise ApiError("SERVICE_UNAVAILABLE", "Database is unavailable", 503)
+    finally:
+        if conn is not None and conn.is_connected():
+            conn.close()
+
+    if row is None:
+        raise ApiError("NOT_FOUND", f"Appointment {appointment_id} not found", 404)
+
+    return jsonify(appointment_to_json(row))
+
+
+@app.get("/api/appointments")
+def list_appointments():
+    patient_id_raw = request.args.get("patient_id")
+
+    if patient_id_raw is None or not patient_id_raw.isdigit() or int(patient_id_raw) <= 0:
+        raise ApiError("VALIDATION_ERROR", "patient_id is required and must be a positive integer", 400)
+
+    patient_id = int(patient_id_raw)
+
+    conn = None
+    try:
+        conn = get_db()
+        cursor = conn.cursor(dictionary=True)
+        cursor.execute(
+            "SELECT appointment_id, patient_id, doctor_id, slot_id, reason, status, "
+            "created_at, updated_at FROM appointments WHERE patient_id = %s "
+            "ORDER BY created_at DESC, appointment_id DESC",
+            (patient_id,)
+        )
+        rows = cursor.fetchall()
+    except mysql.connector.Error:
+        raise ApiError("SERVICE_UNAVAILABLE", "Database is unavailable", 503)
+    finally:
+        if conn is not None and conn.is_connected():
+            conn.close()
+
+    return jsonify([appointment_to_json(r) for r in rows])
 
 
 @app.get("/health")
