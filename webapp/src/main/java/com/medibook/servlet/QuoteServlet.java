@@ -94,7 +94,32 @@ public class QuoteServlet extends HttpServlet {
             //   - Check slot "status" is "AVAILABLE", otherwise showError
             //     ("This slot is no longer available.")
 
-           
+            String slotUrl = ServiceConfig.DOCTOR_SERVICE_URL + "/api/slots/" + slotId;
+            HttpResponse<String> slotResp = client.send(
+                    HttpRequest.newBuilder().uri(URI.create(slotUrl)).timeout(Duration.ofSeconds(5)).GET().build(),
+                    HttpResponse.BodyHandlers.ofString()
+            );
+
+            if(slotResp.statusCode() == 200) {
+                Map slot = gson.fromJson(slotResp.body(), Map.class);
+                int slotDoctorId = (int) slot.get("doctor_id");
+                String slotStatus = (String) slot.get("status");
+
+                if (slotDoctorId != doctorId) {
+                    showError(req, resp, "Slot does not belong to the requested doctor.");
+                    return;
+                }
+
+                if (!"AVAILABLE".equals(slotStatus)) {
+                    showError(req, resp, "This slot is no longer available.");
+                    return;
+                }
+
+                req.setAttribute("slot", slot);
+            } else {
+                showError(req, resp, "Slot not found.");
+                return;
+            }
 
 
             // TODO 5: POST to ServiceConfig.BILLING_SERVICE_URL + "/api/billing/quote"
