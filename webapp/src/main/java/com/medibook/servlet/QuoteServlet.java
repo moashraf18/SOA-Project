@@ -40,11 +40,11 @@ public class QuoteServlet extends HttpServlet {
         int doctorId, slotId;
 
         if(doctorIdStr == null || doctorIdStr.trim().isEmpty()) {
-            showError(req, resp, "Doctor ID.");
+            showError(req, resp, "Doctor ID is required.");
             return;
         }
         if(slotIdStr == null || slotIdStr.trim().isEmpty()) {
-            showError(req, resp, "Slot ID.");
+            showError(req, resp, "Slot ID is required.");
             return;
         }
 
@@ -64,12 +64,7 @@ public class QuoteServlet extends HttpServlet {
 
 
         try {
-            // TODO 3: GET the doctor from ServiceConfig.DOCTOR_SERVICE_URL
-            //   + "/api/doctors/" + doctorId
-            //   - Build the HttpRequest, send it with client.send(...)
-            //   - If status != 200: showError(req, resp, "Doctor not found.") and return
-            //   - Parse the body: Map doctor = gson.fromJson(body, Map.class);
-            
+
             String docUrl = ServiceConfig.DOCTOR_SERVICE_URL + "/api/doctors/" + doctorId;
             HttpResponse<String> docResp = client.send(
                     HttpRequest.newBuilder().uri(URI.create(docUrl)).timeout(Duration.ofSeconds(5)).GET().build(),
@@ -85,15 +80,6 @@ public class QuoteServlet extends HttpServlet {
                 return;
             }
             
-
-            // TODO 4: GET the slot from ServiceConfig.DOCTOR_SERVICE_URL
-            //   + "/api/slots/" + slotId
-            //   - If status != 200: "Slot not found."
-            //   - Check the slot's "doctor_id" matches the requested doctor
-            //     (careful: Gson gives numbers as Double)
-            //   - Check slot "status" is "AVAILABLE", otherwise showError
-            //     ("This slot is no longer available.")
-
             String slotUrl = ServiceConfig.DOCTOR_SERVICE_URL + "/api/slots/" + slotId;
             HttpResponse<String> slotResp = client.send(
                     HttpRequest.newBuilder().uri(URI.create(slotUrl)).timeout(Duration.ofSeconds(5)).GET().build(),
@@ -102,7 +88,7 @@ public class QuoteServlet extends HttpServlet {
 
             if(slotResp.statusCode() == 200) {
                 Map slot = gson.fromJson(slotResp.body(), Map.class);
-                int slotDoctorId = (int) slot.get("doctor_id");
+                int slotDoctorId = ((Number) slot.get("doctor_id")).intValue();
                 String slotStatus = (String) slot.get("status");
 
                 if (slotDoctorId != doctorId) {
@@ -121,28 +107,40 @@ public class QuoteServlet extends HttpServlet {
                 return;
             }
 
+            Integer patientId = (Integer) req.getSession(false).getAttribute("patient_id");
+            Map<String, Object> quoteBody = Map.of(
+                    "patient_id", patientId,
+                    "doctor_id", doctorId
+            );
+            String json = gson.toJson(quoteBody);
 
-            // TODO 5: POST to ServiceConfig.BILLING_SERVICE_URL + "/api/billing/quote"
-            //   - Body JSON: {"patient_id": <from session>, "doctor_id": <doctorId>}
-            //     (build it with a Map and gson.toJson, so the numbers stay numbers)
-            //   - Use .header("Content-Type", "application/json")
-            //     and .POST(HttpRequest.BodyPublishers.ofString(json))
-            //   - Status 200 -> parse into Map quote
-            //   - Status 404 -> showError("Patient or doctor not found.")
-            //   - anything else -> showError("Billing service returned an error.")
+            String quoteUrl = ServiceConfig.BILLING_SERVICE_URL + "/api/billing/quote";
+            HttpResponse<String> quoteResp = client.send(
+                    HttpRequest.newBuilder().uri(URI.create(quoteUrl)).timeout(Duration.ofSeconds(5))
+                            .header("Content-Type", "application/json").POST(HttpRequest.BodyPublishers.ofString(json))
+                            .build(),
+                    HttpResponse.BodyHandlers.ofString()
+            );
 
-            // TODO 6: Put doctor, slot and quote into request attributes
-            //   (req.setAttribute) and forward to /book.jsp
+            if (quoteResp.statusCode() == 200) {
+                Map quote = gson.fromJson(quoteResp.body(), Map.class);
+                req.setAttribute("quote", quote);
+            }
+            else if (quoteResp.statusCode() == 404) {
+                showError(req, resp, "Patient or doctor not found.");
+                return;
+            } 
+            else {
+                showError(req, resp, "Billing service returned an error.");
+                return;
+            }
+            req.getRequestDispatcher("/book.jsp").forward(req, resp);
 
         } catch (Exception e) {
-            // TODO 7: Billing or Doctor service is down (connection refused,
-            //   timeout...). Show a friendly "service unavailable" message.\
-            return;
-            
+             showError(req, resp, "A service is temporarily unavailable. Please try again later.");
         }
     }
 
-    // Provided helper: forwards to error.jsp with a message.
     private void showError(HttpServletRequest req, HttpServletResponse resp, String message)
             throws ServletException, IOException {
         req.setAttribute("errorMessage", message);
