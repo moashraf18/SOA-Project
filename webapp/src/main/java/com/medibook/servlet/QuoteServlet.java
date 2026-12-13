@@ -38,6 +38,33 @@ public class QuoteServlet extends HttpServlet {
         //   - If either is null/empty or not a number (Integer.parseInt throws
         //     NumberFormatException), call showError(...) and return.
 
+        String doctorIdStr = req.getParameter("doctor_id");
+        String slotIdStr = req.getParameter("slot_id");
+        int doctorId, slotId;
+
+        if(doctorIdStr == null || doctorIdStr.trim().isEmpty()) {
+            showError(req, resp, "Doctor ID.");
+            return;
+        }
+        if(slotIdStr == null || slotIdStr.trim().isEmpty()) {
+            showError(req, resp, "Slot ID.");
+            return;
+        }
+
+        try {
+            doctorId = Integer.parseInt(doctorIdStr.trim());
+        } catch (NumberFormatException e) {
+            showError(req, resp, "Invalid doctor id.");
+            return;
+        }
+
+        try {
+            slotId = Integer.parseInt(slotIdStr.trim());
+        } catch (NumberFormatException e) {
+            showError(req, resp, "Invalid slot id.");
+            return;
+        }
+
         try {
             // TODO 3: GET the doctor from ServiceConfig.DOCTOR_SERVICE_URL
             //   + "/api/doctors/" + doctorId
