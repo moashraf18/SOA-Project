@@ -1,5 +1,80 @@
 package com.medibook.servlet;
 
-public class QuoteServlet {
-    
+import java.io.IOException;
+import java.net.URI;
+import java.net.http.HttpClient;
+import java.net.http.HttpRequest;
+import java.net.http.HttpResponse;
+import java.time.Duration;
+import java.util.Map;
+
+import com.google.gson.Gson;
+import com.medibook.util.ServiceConfig;
+
+import jakarta.servlet.ServletException;
+import jakarta.servlet.annotation.WebServlet;
+import jakarta.servlet.http.HttpServlet;
+import jakarta.servlet.http.HttpServletRequest;
+import jakarta.servlet.http.HttpServletResponse;
+
+@WebServlet("/quote")
+public class QuoteServlet extends HttpServlet {
+
+    private final HttpClient client = HttpClient.newBuilder()
+            .connectTimeout(Duration.ofSeconds(3))
+            .build();
+    private final Gson gson = new Gson();
+
+    @Override
+    protected void doGet(HttpServletRequest req, HttpServletResponse resp)
+            throws ServletException, IOException {
+
+        if (req.getSession(false) == null || req.getSession(false).getAttribute("patient_id") == null){
+            resp.sendRedirect(req.getContextPath() + "/login.jsp");
+            return;
+        }
+
+        // TODO 2: Read "doctor_id" and "slot_id" from the request.
+        //   - If either is null/empty or not a number (Integer.parseInt throws
+        //     NumberFormatException), call showError(...) and return.
+
+        try {
+            // TODO 3: GET the doctor from ServiceConfig.DOCTOR_SERVICE_URL
+            //   + "/api/doctors/" + doctorId
+            //   - Build the HttpRequest, send it with client.send(...)
+            //   - If status != 200: showError(req, resp, "Doctor not found.") and return
+            //   - Parse the body: Map doctor = gson.fromJson(body, Map.class);
+
+            // TODO 4: GET the slot from ServiceConfig.DOCTOR_SERVICE_URL
+            //   + "/api/slots/" + slotId
+            //   - If status != 200: "Slot not found."
+            //   - Check the slot's "doctor_id" matches the requested doctor
+            //     (careful: Gson gives numbers as Double)
+            //   - Check slot "status" is "AVAILABLE", otherwise showError
+            //     ("This slot is no longer available.")
+
+            // TODO 5: POST to ServiceConfig.BILLING_SERVICE_URL + "/api/billing/quote"
+            //   - Body JSON: {"patient_id": <from session>, "doctor_id": <doctorId>}
+            //     (build it with a Map and gson.toJson, so the numbers stay numbers)
+            //   - Use .header("Content-Type", "application/json")
+            //     and .POST(HttpRequest.BodyPublishers.ofString(json))
+            //   - Status 200 -> parse into Map quote
+            //   - Status 404 -> showError("Patient or doctor not found.")
+            //   - anything else -> showError("Billing service returned an error.")
+
+            // TODO 6: Put doctor, slot and quote into request attributes
+            //   (req.setAttribute) and forward to /book.jsp
+
+        } catch (Exception e) {
+            // TODO 7: Billing or Doctor service is down (connection refused,
+            //   timeout...). Show a friendly "service unavailable" message.
+        }
+    }
+
+    // Provided helper: forwards to error.jsp with a message.
+    private void showError(HttpServletRequest req, HttpServletResponse resp, String message)
+            throws ServletException, IOException {
+        req.setAttribute("errorMessage", message);
+        req.getRequestDispatcher("/error.jsp").forward(req, resp);
+    }
 }
