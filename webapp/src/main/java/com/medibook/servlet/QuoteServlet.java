@@ -62,14 +62,14 @@ public class QuoteServlet extends HttpServlet {
             return;
         }
 
+
         try {
             // TODO 3: GET the doctor from ServiceConfig.DOCTOR_SERVICE_URL
             //   + "/api/doctors/" + doctorId
             //   - Build the HttpRequest, send it with client.send(...)
             //   - If status != 200: showError(req, resp, "Doctor not found.") and return
             //   - Parse the body: Map doctor = gson.fromJson(body, Map.class);
-
-            try {
+            
             String docUrl = ServiceConfig.DOCTOR_SERVICE_URL + "/api/doctors/" + doctorId;
             HttpResponse<String> docResp = client.send(
                     HttpRequest.newBuilder().uri(URI.create(docUrl)).timeout(Duration.ofSeconds(5)).GET().build(),
@@ -84,9 +84,7 @@ public class QuoteServlet extends HttpServlet {
                 req.getRequestDispatcher("/error.jsp").forward(req, resp);
                 return;
             }
-
-
-
+            
 
             // TODO 4: GET the slot from ServiceConfig.DOCTOR_SERVICE_URL
             //   + "/api/slots/" + slotId
@@ -95,6 +93,9 @@ public class QuoteServlet extends HttpServlet {
             //     (careful: Gson gives numbers as Double)
             //   - Check slot "status" is "AVAILABLE", otherwise showError
             //     ("This slot is no longer available.")
+
+           
+
 
             // TODO 5: POST to ServiceConfig.BILLING_SERVICE_URL + "/api/billing/quote"
             //   - Body JSON: {"patient_id": <from session>, "doctor_id": <doctorId>}
