@@ -34,9 +34,6 @@ public class QuoteServlet extends HttpServlet {
             return;
         }
 
-        // TODO 2: Read "doctor_id" and "slot_id" from the request.
-        //   - If either is null/empty or not a number (Integer.parseInt throws
-        //     NumberFormatException), call showError(...) and return.
 
         String doctorIdStr = req.getParameter("doctor_id");
         String slotIdStr = req.getParameter("slot_id");
@@ -72,6 +69,25 @@ public class QuoteServlet extends HttpServlet {
             //   - If status != 200: showError(req, resp, "Doctor not found.") and return
             //   - Parse the body: Map doctor = gson.fromJson(body, Map.class);
 
+            try {
+            String docUrl = ServiceConfig.DOCTOR_SERVICE_URL + "/api/doctors/" + doctorId;
+            HttpResponse<String> docResp = client.send(
+                    HttpRequest.newBuilder().uri(URI.create(docUrl)).timeout(Duration.ofSeconds(5)).GET().build(),
+                    HttpResponse.BodyHandlers.ofString()
+            );
+
+            if(docResp.statusCode() == 200) {
+                Map doctor = gson.fromJson(docResp.body(), Map.class);
+                req.setAttribute("doctor", doctor);
+            } else {
+                req.setAttribute("errorMessage", "Doctor not found.");
+                req.getRequestDispatcher("/error.jsp").forward(req, resp);
+                return;
+            }
+
+
+
+
             // TODO 4: GET the slot from ServiceConfig.DOCTOR_SERVICE_URL
             //   + "/api/slots/" + slotId
             //   - If status != 200: "Slot not found."
@@ -94,7 +110,9 @@ public class QuoteServlet extends HttpServlet {
 
         } catch (Exception e) {
             // TODO 7: Billing or Doctor service is down (connection refused,
-            //   timeout...). Show a friendly "service unavailable" message.
+            //   timeout...). Show a friendly "service unavailable" message.\
+            return;
+            
         }
     }
 
