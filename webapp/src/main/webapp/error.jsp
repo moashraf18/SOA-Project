@@ -17,7 +17,7 @@
 <body>
 <div class="box">
     <h2>Service Error</h2>
-    <p><%= msg %></p>
+    <p><%= com.medibook.util.Html.esc(msg) %></p>
     <a href="doctors">&larr; Return to Home</a>
 </div>
 </body>

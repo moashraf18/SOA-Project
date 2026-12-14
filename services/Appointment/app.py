@@ -188,24 +188,34 @@ def book_appointment():
         f"{config.DOCTOR_URL}/api/slots/{slot_id}/reserve"
     )
 
-    # Insert appointment into database
-    db = get_db()
-    cursor = db.cursor()
+    # Insert appointment into database (undo the reservation if this fails)
+    try:
+        db = get_db()
+        cursor = db.cursor()
 
-    cursor.execute(
-        """
-        INSERT INTO appointments
-            (patient_id, doctor_id, slot_id, reason, status)
-        VALUES (%s, %s, %s, %s, %s)
-        """,
-        (patient_id, doctor_id, slot_id, reason, "CONFIRMED")
-    )
+        cursor.execute(
+            """
+            INSERT INTO appointments
+                (patient_id, doctor_id, slot_id, reason, status)
+            VALUES (%s, %s, %s, %s, %s)
+            """,
+            (patient_id, doctor_id, slot_id, reason, "CONFIRMED")
+        )
 
-    db.commit()
-    appointment_id = cursor.lastrowid
+        db.commit()
+        appointment_id = cursor.lastrowid
 
-    cursor.close()
-    db.close()
+        cursor.close()
+        db.close()
+    except mysql.connector.Error:
+        try:
+            put_service(
+                "Doctor",
+                f"{config.DOCTOR_URL}/api/slots/{slot_id}/release"
+            )
+        except ApiError:
+            pass
+        raise ApiError("SERVICE_UNAVAILABLE", "Database is unavailable. The slot was released.", 503)
 
     # Create invoice through Billing Service
     try:
@@ -230,17 +240,20 @@ def book_appointment():
             pass
 
         # Cancel the appointment
-        db = get_db()
-        cursor = db.cursor()
+        try:
+            db = get_db()
+            cursor = db.cursor()
 
-        cursor.execute(
-            "UPDATE appointments SET status = %s WHERE appointment_id = %s",
-            ("CANCELLED", appointment_id)
-        )
+            cursor.execute(
+                "UPDATE appointments SET status = %s WHERE appointment_id = %s",
+                ("CANCELLED", appointment_id)
+            )
 
-        db.commit()
-        cursor.close()
-        db.close()
+            db.commit()
+            cursor.close()
+            db.close()
+        except mysql.connector.Error:
+            pass
 
         raise ApiError(
             "SERVICE_UNAVAILABLE",

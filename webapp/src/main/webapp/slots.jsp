@@ -60,12 +60,15 @@
         <th>Slot ID</th>
         <th>Start Time</th>
         <th>Status</th>
+        <th>Action</th>
     </tr>
     <% for (Map slot : e.getValue()) { %>
     <tr>
         <td><%= ((Number) slot.get("slot_id")).intValue() %></td>
         <td><%= slot.get("start_time") %></td>
         <td style="color: green; font-weight: bold;"><%= slot.get("status") %></td>
+        <td><a href="quote?doctor_id=<%= doctorId %>&slot_id=<%= ((Number) slot.get("slot_id")).intValue() %>"
+               style="background:#2563eb;color:white;padding:6px 14px;border-radius:6px;text-decoration:none;">Book</a></td>
     </tr>
     <% } %>
 </table>
