@@ -27,7 +27,7 @@ def handle_405(e):
 @app.errorhandler(mysql.connector.Error)
 def handle_db_error(e):
     app.logger.error("Database error: %s", e)
-    return error_response("INTERNAL_ERROR", "Database error", 500)
+    return error_response("SERVICE_UNAVAILABLE", "Database error", 503)
 
 
 @app.errorhandler(500)
