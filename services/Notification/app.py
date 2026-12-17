@@ -6,7 +6,7 @@ import config
 
 app = Flask(__name__)
 
-VALID_TYPES = ("CONFIRMED", "CANCELLED", "COMPLETED")
+VALID_TYPES = ("CONFIRMED", "CANCELLED", "COMPLETED", "RESCHEDULED")
 
 
 class ApiError(Exception):
@@ -83,11 +83,16 @@ def build_messages(notif_type, appt_id, patient, doctor, slot, total):
         body = (f"Dear {first_name}, your appointment with {doctor['name']} on "
                 f"{date} at {time} has been cancelled.")
         sms = f"{clinic}: Appt #{appt_id} cancelled ({date} {time})."
-    else:
+    elif notif_type == "COMPLETED":
         subject = f"[{clinic}] Appointment #{appt_id} completed"
         body = (f"Dear {first_name}, your visit with {doctor['name']} on "
                 f"{date} at {time} is completed. Thank you for choosing {clinic}.")
         sms = f"{clinic}: Appt #{appt_id} completed. Thank you!"
+    else:  # RESCHEDULED
+        subject = f"[{clinic}] Appointment #{appt_id} rescheduled"
+        body = (f"Dear {first_name}, your appointment with {doctor['name']} has been "
+                f"moved to {date} at {time}, room {doctor['room']}.")
+        sms = f"{clinic}: Appt #{appt_id} rescheduled to {date} {time}."
 
     email_text = f"EMAIL TO: {patient['email']}\nSubject: {subject}\nBody: {body}"
     sms_text = f"SMS TO: {patient['phone']} | {sms}"
@@ -109,7 +114,7 @@ def send_notification():
     notif_type = body.get("type")
     if notif_type not in VALID_TYPES:
         raise ApiError("VALIDATION_ERROR",
-                       "type must be one of CONFIRMED, CANCELLED, COMPLETED", 400)
+                       "type must be one of CONFIRMED, CANCELLED, COMPLETED, RESCHEDULED", 400)
 
     appointment = call_service(
         "Appointment",
