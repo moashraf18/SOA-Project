@@ -324,6 +324,87 @@ def get_appointment(appointment_id):
 
 @app.get("/api/appointments")
 def list_appointments():
+    doctor_id_raw = request.args.get("doctor_id")
+
+    # ---- F1: doctor dashboard (doctor_id + date) ----
+    if doctor_id_raw is not None:
+        if not doctor_id_raw.isdigit() or int(doctor_id_raw) <= 0:
+            raise ApiError("VALIDATION_ERROR", "doctor_id must be a positive integer", 400)
+        doctor_id = int(doctor_id_raw)
+
+        date_raw = request.args.get("date")
+        if date_raw is None:
+            raise ApiError("VALIDATION_ERROR", "date is required (YYYY-MM-DD)", 400)
+        try:
+            date_value = datetime.strptime(date_raw, "%Y-%m-%d").date().isoformat()
+        except ValueError:
+            raise ApiError("VALIDATION_ERROR", "date must be in YYYY-MM-DD format", 400)
+
+        call_service(
+            "Doctor",
+            f"{config.DOCTOR_URL}/api/doctors/{doctor_id}",
+            f"Doctor {doctor_id} not found"
+        )
+
+        conn = None
+        try:
+            conn = get_db()
+            cursor = conn.cursor(dictionary=True)
+            cursor.execute(
+                "SELECT appointment_id, patient_id, doctor_id, slot_id, reason, status, "
+                "created_at, updated_at FROM appointments "
+                "WHERE doctor_id = %s AND status <> 'CANCELLED' ORDER BY appointment_id",
+                (doctor_id,)
+            )
+            rows = cursor.fetchall()
+        except mysql.connector.Error:
+            raise ApiError("SERVICE_UNAVAILABLE", "Database is unavailable", 503)
+        finally:
+            if conn is not None and conn.is_connected():
+                conn.close()
+
+        patient_names = {}
+        result = []
+        for r in rows:
+            try:
+                slot = call_service(
+                    "Doctor",
+                    f"{config.DOCTOR_URL}/api/slots/{r['slot_id']}",
+                    "Slot not found"
+                )
+            except ApiError as e:
+                if e.status == 404:
+                    continue
+                raise
+
+            if slot["slot_date"] != date_value:
+                continue
+
+            pid = int(r["patient_id"])
+            if pid not in patient_names:
+                try:
+                    patient = call_service(
+                        "Patient",
+                        f"{config.PATIENT_URL}/api/patients/{pid}",
+                        "Patient not found"
+                    )
+                    patient_names[pid] = patient["name"]
+                except ApiError as e:
+                    if e.status == 404:
+                        patient_names[pid] = None
+                    else:
+                        raise
+
+            item = appointment_to_json(r)
+            item["patient_name"] = patient_names[pid]
+            item["slot_date"] = slot["slot_date"]
+            item["start_time"] = slot["start_time"]
+            result.append(item)
+
+        result.sort(key=lambda x: x["start_time"])
+        return jsonify(result)
+
+    # ---- patient history (patient_id) ----
     patient_id_raw = request.args.get("patient_id")
 
     if patient_id_raw is None or not patient_id_raw.isdigit() or int(patient_id_raw) <= 0:
