@@ -230,5 +230,50 @@ def update_patient_visits(patient_id):
         if conn is not None and conn.is_connected():
             conn.close()
             
+            
+@app.get("/api/patients/<int:patient_id>/appointments")
+def get_patient_appointments(patient_id):
+    conn = None
+    try:
+        conn = get_db()
+        cursor = conn.cursor(dictionary=True)
+        cursor.execute(
+            """
+            SELECT patient_id, name, email, phone, insurance_plan_code, completed_visits
+            FROM patients
+            WHERE patient_id = %s
+            """,
+            (patient_id,)
+        )
+        patient = cursor.fetchone()
+    except mysql.connector.Error:
+        return error_response("SERVICE_UNAVAILABLE", "Database is unavailable", 503)
+    finally:
+        if conn is not None and conn.is_connected():
+            conn.close()
+
+    if patient is None:
+        return error_response("NOT_FOUND", "Patient not found", 404)
+
+    try:
+        resp = requests.get(
+            f"{config.APPOINTMENT_URL}/api/appointments",
+            params={"patient_id": patient_id},
+            timeout=config.REQUEST_TIMEOUT,
+        )
+    except requests.exceptions.RequestException:
+        return error_response("SERVICE_UNAVAILABLE", "Appointment service is unavailable", 503)
+
+    if resp.status_code != 200:
+        return error_response("SERVICE_UNAVAILABLE", "Appointment service returned an error", 503)
+
+    try:
+        appointments = resp.json()
+    except ValueError:
+        return error_response("SERVICE_UNAVAILABLE", "Appointment service sent an invalid reply", 503)
+    
+    return jsonify({"patient": patient, "appointments": appointments}), 200
+
+
 if __name__ == "__main__":
     app.run(host="0.0.0.0", port=config.PORT, debug=False)
