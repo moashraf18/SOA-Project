@@ -219,7 +219,51 @@ def get_invoice(appointment_id):
         return error_response("NOT_FOUND", f"No invoice for appointment {appointment_id}", 404)
     return jsonify(invoice_to_json(row))
 
+@app.put("/api/billing/invoices/<int:appointment_id>/cancel")
+def cancel_invoice(appointment_id):
+    conn = get_conn()
+    try:
+        cur = conn.cursor(dictionary=True)
 
+        cur.execute(
+            "SELECT * FROM invoices WHERE appointment_id=%s",
+            (appointment_id,)
+        )
+        row = cur.fetchone()
+
+        if row is None:
+            return error_response(
+                "NOT_FOUND",
+                f"No invoice for appointment {appointment_id}", 404 )
+
+        if row["status"] != "ISSUED":
+            return error_response(
+                "INVALID_STATUS",
+                f"Invoice for appointment {appointment_id} cannot be cancelled", 409 )
+
+        cur.execute(
+            "UPDATE invoices SET status='CANCELLED' "
+            "WHERE appointment_id=%s AND status='ISSUED'",
+            (appointment_id,)  )
+
+        if cur.rowcount == 0:
+            conn.rollback()
+            return error_response(
+                "INVALID_STATUS",
+                f"Invoice for appointment {appointment_id} cannot be cancelled", 409 )
+
+        conn.commit()
+
+        cur.execute(
+            "SELECT * FROM invoices WHERE appointment_id=%s",
+            (appointment_id,)
+        )
+        updated_row = cur.fetchone()
+
+        return jsonify(invoice_to_json(updated_row)), 200
+
+    finally:
+        conn.close()
 
 
 if __name__ == "__main__":
