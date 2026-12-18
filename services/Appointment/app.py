@@ -432,332 +432,202 @@ def list_appointments():
     return jsonify([appointment_to_json(r) for r in rows])
 
 
-@app.put("/api/appointments/<int:appointment_id>/cancel")
-def cancel_appointment(appointment_id):
+# ---------------- Phase 3: cancel, complete, reschedule ----------------
 
-    # 1. Get the appointment
+def load_appointment(appointment_id):
     conn = None
     try:
         conn = get_db()
         cursor = conn.cursor(dictionary=True)
-
         cursor.execute(
-            "SELECT * FROM appointments WHERE appointment_id = %s",
+            "SELECT appointment_id, patient_id, doctor_id, slot_id, reason, status, "
+            "created_at, updated_at FROM appointments WHERE appointment_id = %s",
             (appointment_id,)
         )
-
-        appointment = cursor.fetchone()
-
+        row = cursor.fetchone()
     except mysql.connector.Error:
         raise ApiError("SERVICE_UNAVAILABLE", "Database is unavailable", 503)
-
     finally:
         if conn is not None and conn.is_connected():
             conn.close()
 
-    # 2. Check if appointment exists
-    if appointment is None:
-        raise ApiError("NOT_FOUND", "Appointment not found", 404)
+    if row is None:
+        raise ApiError("NOT_FOUND", f"Appointment {appointment_id} not found", 404)
 
-    # 3. Check appointment status
-    if appointment["status"] != "CONFIRMED":
-        raise ApiError("INVALID_STATUS", "Appointment is not CONFIRMED", 409)
+    return row
 
-    # 4. Update appointment status
+
+def update_row(sql, params):
+    """Run one UPDATE and return the number of rows changed."""
     conn = None
     try:
         conn = get_db()
         cursor = conn.cursor()
-
-        cursor.execute(
-            "UPDATE appointments SET status = %s WHERE appointment_id = %s",
-            ("CANCELLED", appointment_id)
-        )
-
+        cursor.execute(sql, params)
         conn.commit()
-
+        return cursor.rowcount
     except mysql.connector.Error:
         raise ApiError("SERVICE_UNAVAILABLE", "Database is unavailable", 503)
-
     finally:
         if conn is not None and conn.is_connected():
             conn.close()
 
-    # 5. Release the slot
-    put_service(
-        "Doctor",
-        f"{config.DOCTOR_URL}/api/slots/{appointment['slot_id']}/release"
-    )
 
-    # 6. Cancel the invoice
-    put_service(
-        "Billing",
-        f"{config.BILLING_URL}/api/billing/invoices/{appointment_id}/cancel"
-    )
+def require_confirmed(row):
+    if row["status"] != "CONFIRMED":
+        raise ApiError(
+            "INVALID_STATUS",
+            f"Appointment {row['appointment_id']} is {row['status']}, not CONFIRMED",
+            409
+        )
 
-    # 7. Send cancellation notification
+
+def change_status(appointment_id, old_status, new_status):
+    # The WHERE clause makes sure only one of two simultaneous requests wins
+    changed = update_row(
+        "UPDATE appointments SET status = %s WHERE appointment_id = %s AND status = %s",
+        (new_status, appointment_id, old_status)
+    )
+    if changed == 0:
+        raise ApiError("INVALID_STATUS", f"Appointment {appointment_id} is not {old_status}", 409)
+
+
+def put_step(label, url, already_done=()):
+    """PUT to another service. Error codes in already_done count as success.
+    Any other failure becomes 503."""
+    try:
+        put_service(label, url)
+    except ApiError as e:
+        if e.code not in already_done:
+            raise ApiError("SERVICE_UNAVAILABLE", f"{label} service is unavailable", 503)
+
+
+def undo(action, *args):
+    """Best-effort compensation: never hide the original error."""
+    try:
+        action(*args)
+    except ApiError as e:
+        app.logger.error("Compensation failed: %s", e.message)
+
+
+def slot_url(slot_id, action):
+    return f"{config.DOCTOR_URL}/api/slots/{slot_id}/{action}"
+
+
+def notify(appointment_id, notif_type):
+    # A failed notification must not fail the operation
     try:
         post_service(
             "Notification",
             f"{config.NOTIFICATION_URL}/api/notifications/send",
-            {
-                "appointment_id": appointment_id,
-                "type": "CANCELLED"
-            }
+            {"appointment_id": appointment_id, "type": notif_type}
+        )
+        return "SENT"
+    except ApiError as e:
+        app.logger.warning("%s notification failed: %s", notif_type, e.message)
+        return "FAILED"
+
+
+@app.put("/api/appointments/<int:appointment_id>/cancel")
+def cancel_appointment(appointment_id):
+    row = load_appointment(appointment_id)
+    require_confirmed(row)
+    change_status(appointment_id, "CONFIRMED", "CANCELLED")
+    slot_id = row["slot_id"]
+
+    # Release the slot (INVALID_STATUS = it is already available)
+    try:
+        put_step("Doctor", slot_url(slot_id, "release"), ("INVALID_STATUS",))
+    except ApiError:
+        undo(change_status, appointment_id, "CANCELLED", "CONFIRMED")
+        raise
+
+    # Cancel the invoice (INVALID_STATUS = already cancelled, NOT_FOUND = no invoice)
+    try:
+        put_step(
+            "Billing",
+            f"{config.BILLING_URL}/api/billing/invoices/{appointment_id}/cancel",
+            ("INVALID_STATUS", "NOT_FOUND")
         )
     except ApiError:
-        pass
+        undo(put_step, "Doctor", slot_url(slot_id, "reserve"))
+        undo(change_status, appointment_id, "CANCELLED", "CONFIRMED")
+        raise
 
-    # 8. Return updated appointment
-    return jsonify({
-        "appointment_id": appointment_id,
-        "status": "CANCELLED"
-    }), 200
+    result = appointment_to_json(load_appointment(appointment_id))
+    result["notification"] = notify(appointment_id, "CANCELLED")
+    return jsonify(result)
 
 
 @app.put("/api/appointments/<int:appointment_id>/complete")
 def complete_appointment(appointment_id):
+    row = load_appointment(appointment_id)
+    require_confirmed(row)
+    change_status(appointment_id, "CONFIRMED", "COMPLETED")
 
-    # 1. Get the appointment
-    conn = None
     try:
-        conn = get_db()
-        cursor = conn.cursor(dictionary=True)
-
-        cursor.execute(
-            "SELECT * FROM appointments WHERE appointment_id = %s",
-            (appointment_id,)
-        )
-
-        appointment = cursor.fetchone()
-
-    except mysql.connector.Error:
-        raise ApiError("SERVICE_UNAVAILABLE", "Database is unavailable", 503)
-
-    finally:
-        if conn is not None and conn.is_connected():
-            conn.close()
-
-    # 2. Check if appointment exists
-    if appointment is None:
-        raise ApiError("NOT_FOUND", "Appointment not found", 404)
-
-    # 3. Check appointment status
-    if appointment["status"] != "CONFIRMED":
-        raise ApiError("INVALID_STATUS", "Appointment is not CONFIRMED", 409)
-
-    # 4. Update appointment status
-    conn = None
-    try:
-        conn = get_db()
-        cursor = conn.cursor()
-
-        cursor.execute(
-            """
-            UPDATE appointments
-            SET status = %s
-            WHERE appointment_id = %s
-            AND status = %s
-            """,
-            ("COMPLETED", appointment_id, "CONFIRMED")
-        )
-
-        if cursor.rowcount == 0:
-            raise ApiError(
-                "INVALID_STATUS",
-                "Appointment is not CONFIRMED",
-                409
-            )
-
-        conn.commit()
-
-    except mysql.connector.Error:
-        raise ApiError("SERVICE_UNAVAILABLE", "Database is unavailable", 503)
-
-    finally:
-        if conn is not None and conn.is_connected():
-            conn.close()
-
-    # 5. Update patient's completed visits
-    put_service(
-        "Patient",
-        f"{config.PATIENT_URL}/api/patients/{appointment['patient_id']}/visits"
-    )
-
-    # 6. Send completion notification
-    try:
-        post_service(
-            "Notification",
-            f"{config.NOTIFICATION_URL}/api/notifications/send",
-            {
-                "appointment_id": appointment_id,
-                "type": "COMPLETED"
-            }
-        )
+        put_step("Patient", f"{config.PATIENT_URL}/api/patients/{row['patient_id']}/visits")
     except ApiError:
-        pass
+        undo(change_status, appointment_id, "COMPLETED", "CONFIRMED")
+        raise
 
-    return jsonify({
-        "appointment_id": appointment_id,
-        "status": "COMPLETED"
-    }), 200
+    result = appointment_to_json(load_appointment(appointment_id))
+    result["notification"] = notify(appointment_id, "COMPLETED")
+    return jsonify(result)
+
 
 @app.put("/api/appointments/<int:appointment_id>/reschedule")
 def reschedule_appointment(appointment_id):
+    body = request.get_json(silent=True)
+    if not isinstance(body, dict):
+        raise ApiError("VALIDATION_ERROR", "Request body must be a JSON object", 400)
+    new_slot_id = need_int(body, "new_slot_id")
 
-    data = request.get_json(silent=True) or {}
-    new_slot_id = data.get("new_slot_id")
+    row = load_appointment(appointment_id)
+    require_confirmed(row)
+    old_slot_id = row["slot_id"]
 
-    if isinstance(new_slot_id, bool) or not isinstance(new_slot_id, int) or new_slot_id <= 0:
-        raise ApiError("VALIDATION_ERROR", "Invalid new_slot_id", 400)
-
-    # 1. Get appointment
-    conn = None
-    try:
-        conn = get_db()
-        cursor = conn.cursor(dictionary=True)
-
-        cursor.execute(
-            "SELECT * FROM appointments WHERE appointment_id = %s",
-            (appointment_id,)
-        )
-        appointment = cursor.fetchone()
-
-    except mysql.connector.Error:
-        raise ApiError("SERVICE_UNAVAILABLE", "Database is unavailable", 503)
-
-    finally:
-        if conn is not None and conn.is_connected():
-            conn.close()
-
-    if appointment is None:
-        raise ApiError("NOT_FOUND", "Appointment not found", 404)
-
-    if appointment["status"] != "CONFIRMED":
-        raise ApiError("INVALID_STATUS", "Appointment is not CONFIRMED", 409)
-
-    old_slot_id = appointment["slot_id"]
-    doctor_id = appointment["doctor_id"]
-
-    if new_slot_id == old_slot_id:
-        raise ApiError("VALIDATION_ERROR", "Choose a different slot", 400)
-
-    # 2. Get new slot
     new_slot = call_service(
-        "Doctor",
-        f"{config.DOCTOR_URL}/api/slots/{new_slot_id}",
-        "Doctor slot not found"
+        "Doctor", f"{config.DOCTOR_URL}/api/slots/{new_slot_id}", "Slot not found"
     )
+    if new_slot["doctor_id"] != row["doctor_id"]:
+        raise ApiError("VALIDATION_ERROR", "The new slot must belong to the same doctor", 400)
 
-    if new_slot["doctor_id"] != doctor_id:
-        raise ApiError("VALIDATION_ERROR", "New slot must belong to the same doctor", 400)
-
-    if new_slot["status"] != "AVAILABLE":
-        raise ApiError("SLOT_NOT_AVAILABLE", "New slot is not available", 409)
-
-    # 3. Reserve new slot
-    put_service(
-        "Doctor",
-        f"{config.DOCTOR_URL}/api/slots/{new_slot_id}/reserve"
-    )
-
-    # 4. Release old slot
+    # 1. Reserve the new slot first (409 if it is taken)
     try:
-        put_service(
-            "Doctor",
-            f"{config.DOCTOR_URL}/api/slots/{old_slot_id}/release"
+        put_service("Doctor", slot_url(new_slot_id, "reserve"))
+    except ApiError as e:
+        if e.status >= 500:
+            raise ApiError("SERVICE_UNAVAILABLE", "Doctor service is unavailable", 503)
+        raise
+
+    # 2. Release the old slot
+    try:
+        put_step("Doctor", slot_url(old_slot_id, "release"), ("INVALID_STATUS",))
+    except ApiError:
+        undo(put_step, "Doctor", slot_url(new_slot_id, "release"))
+        raise
+
+    # 3. Move the appointment (only if nobody changed it in the meantime)
+    try:
+        changed = update_row(
+            "UPDATE appointments SET slot_id = %s "
+            "WHERE appointment_id = %s AND slot_id = %s AND status = 'CONFIRMED'",
+            (new_slot_id, appointment_id, old_slot_id)
         )
     except ApiError:
-        try:
-            put_service(
-                "Doctor",
-                f"{config.DOCTOR_URL}/api/slots/{new_slot_id}/release"
-            )
-        except ApiError:
-            pass
-        raise ApiError("SERVICE_UNAVAILABLE", "Could not release old slot", 503)
+        undo(put_step, "Doctor", slot_url(old_slot_id, "reserve"))
+        undo(put_step, "Doctor", slot_url(new_slot_id, "release"))
+        raise
 
-    # 5. Update appointment slot
-    conn = None
-    try:
-        conn = get_db()
-        cursor = conn.cursor()
+    if changed == 0:
+        undo(put_step, "Doctor", slot_url(new_slot_id, "release"))
+        raise ApiError("INVALID_STATUS", "The appointment was changed by another request", 409)
 
-        cursor.execute(
-            """
-            UPDATE appointments
-            SET slot_id = %s
-            WHERE appointment_id = %s
-            AND status = 'CONFIRMED'
-            """,
-            (new_slot_id, appointment_id)
-        )
+    result = appointment_to_json(load_appointment(appointment_id))
+    result["notification"] = notify(appointment_id, "RESCHEDULED")
+    return jsonify(result)
 
-        if cursor.rowcount == 0:
-            conn.rollback()
-            raise ApiError(
-                "INVALID_STATUS",
-                "Appointment is not CONFIRMED",
-                409
-            )
-
-        conn.commit()
-
-    except (mysql.connector.Error, ApiError) as e:
-
-        if conn is not None and conn.is_connected():
-            conn.rollback()
-
-        # Restore the old slot
-        try:
-            put_service(
-                "Doctor",
-                f"{config.DOCTOR_URL}/api/slots/{old_slot_id}/reserve"
-            )
-        except ApiError:
-            pass
-
-        # Release the new slot
-        try:
-            put_service(
-                "Doctor",
-                f"{config.DOCTOR_URL}/api/slots/{new_slot_id}/release"
-            )
-        except ApiError:
-            pass
-
-        if isinstance(e, ApiError):
-            raise e
-
-        raise ApiError(
-            "SERVICE_UNAVAILABLE",
-            "Database is unavailable",
-            503
-        )
-
-    finally:
-        if conn is not None and conn.is_connected():
-            conn.close()
-
-    # 6. Send notification
-    try:
-        post_service(
-            "Notification",
-            f"{config.NOTIFICATION_URL}/api/notifications/send",
-            {
-                "appointment_id": appointment_id,
-                "type": "RESCHEDULED"
-            }
-        )
-    except ApiError:
-        pass
-
-    return jsonify({
-        "appointment_id": appointment_id,
-        "status": "CONFIRMED",
-        "old_slot_id": old_slot_id,
-        "new_slot_id": new_slot_id
-    }), 200
 
 @app.get("/health")
 def health():
