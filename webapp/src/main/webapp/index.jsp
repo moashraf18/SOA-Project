@@ -34,7 +34,9 @@
     <div><strong>MediBook-9 Clinic System</strong></div>
     <div>
         <% if (patientName != null) { %>
-            <span>Welcome, <%= patientName %></span>
+            <span>Welcome, <%= com.medibook.util.Html.esc(patientName) %></span>
+            <a href="myappointments">My appointments</a>
+            <a href="dashboard">Doctor dashboard</a>
         <% } else { %>
             <a href="login.jsp">Login</a>
             <a href="register.jsp">Register</a>

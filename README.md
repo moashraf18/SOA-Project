@@ -14,6 +14,7 @@
 **Approach:** the official one — `mysql-connector-python` with hand-written parameterized SQL (no SQLAlchemy / Flask-Migrate).
 
 ---
+## Phase 1 - Foundations
 
 ## Team Members and Ownership
 
@@ -32,12 +33,12 @@
 
 | Component | Technology | Port | Status |
 | :--- | :--- | :--- | :--- |
-| Appointment Service | Python / Flask | 5001 | Phase 2 done: book + GET endpoints (cancel/complete in Phase 3) |
-| Doctor & Schedule Service | Python / Flask + MySQL | 5002 | Phase 1 done |
-| Billing Service | Python / Flask + MySQL | 5003 | Phase 2 done: plans, quote, invoices |
-| Patient Service | Python / Flask + MySQL | 5004 | Phase 1 done |
-| Notification Service | Python / Flask + MySQL | 5005 | Phase 2 done: send + list |
-| Web app (UI + gateway) | Java JSP + Jakarta Servlets, Tomcat 10.x | 8080 | register, login, doctors, slots, book, confirmation |
+| Appointment Service | Python / Flask | 5001 | Done: book, GET, cancel, complete, doctor day list (F1), reschedule (F2) |
+| Doctor & Schedule Service | Python / Flask + MySQL | 5002 | Done |
+| Billing Service | Python / Flask + MySQL | 5003 | Done: plans, quote, invoices, cancel invoice |
+| Patient Service | Python / Flask + MySQL | 5004 | Done: register, login, profile, visits, appointments |
+| Notification Service | Python / Flask + MySQL | 5005 | Done: send (CONFIRMED, CANCELLED, COMPLETED, RESCHEDULED) + list |
+| Web app (UI + gateway) | Java JSP + Jakarta Servlets, Tomcat 10.x | 8080 | register, login, doctors, slots, book, confirmation, my appointments (cancel / reschedule), doctor dashboard |
 | Database | MySQL 8.0, `clinic_system` | 3306 | schema + sample data |
 
 Each service owns its tables and talks to the others only through REST/JSON. Service URLs and DB settings live in each service's `config.py` and in `webapp/.../util/ServiceConfig.java`.
@@ -89,11 +90,14 @@ To test the loyalty discount, call `PUT http://localhost:5004/api/patients/<id>/
 (threshold for T = 9 is 3 completed visits).
 
 ### 6. Postman
-Import `postman/medibook-9.postman_collection.json` and run it on a **fresh database** (just after loading the three SQL files), top to bottom. It has two folders:
+Import `postman/medibook-9.postman_collection.json` (the only collection: one file, three phase folders) and run it on a **fresh database** (just after loading the three SQL files), top to bottom:
 * **Phase 1** — Doctor, Billing (plans) and Patient requests, error cases included. It also creates the test patients: `1` = Sara Ahmed (GOLD), `2` = Dup User (no insurance), `3` = Omar Ali (BASIC).
-* **Phase 2** — three sub-folders, run in this order: **Billing** (quote, create/duplicate invoice, errors), **Appointment** (book + GET endpoints, double booking, compensation checks) and **Notification** (send, list, errors). Every request has a status-code test.
+* **Phase 2** — **Billing** (quote, create/duplicate invoice, errors), **Appointment** (book + GET endpoints, double booking) and **Notification** (send, list, errors).
+* **Phase 3** — **Billing** (cancel invoice), **Appointment (doctor day list F1)**, **Appointment lifecycle (run in order)** (cancel, complete, reschedule, slot and invoice checks, loyalty discount reached after 3 visits), **Patient** (appointments), **Notification** (all 4 types) and **Service down (manual: stop the named service first)**.
 
-Three Phase 2 requests need a service stopped by hand and will show a red test in a normal run: *Notification - appointment service down (503)* (stop Appointment), *Appointment - book notification down (201 FAILED)* (stop Notification) and *Appointment - book billing down (503)* (stop Billing). Stop the service, send that one request, then start the service again.
+Every request has a status-code test, so a normal run is green except the last folder. In **Service down** every request is named `[stop X] ...`: stop that service, send the requests with that prefix, then start the service again (the folder is ordered by service). Stopping Doctor, Patient or Billing must give a clean JSON `503 SERVICE_UNAVAILABLE` and leave nothing half done; stopping Notification must still give success with `"notification": "FAILED"`.
+
+The same checks run automatically in `services/test-all-2/test_503_matrix.py` (29 checks, result in `503_test_log.md`).
 
 ---
 
@@ -164,10 +168,59 @@ SELECT status FROM slots WHERE slot_id = <booked slot>;   -- BOOKED
 
 ---
 
+## Phase 3 — Full system
+
+## Team Members and Ownership
+
+| Name | Student ID | Owns |
+| :--- | :--- | :--- |
+| Mohamed Ashraf Taha Abdellah | 20231136 | JSP: doctor dashboard + final integration and Tests |
+| Mohamed Ashraf Mahmoud | 20230613 | JSP: my appointments + error page and Tests |
+| Moamen Wael Saber | 20230434 | Appointment: cancel, complete, reschedule |
+| Fahd Dyaa Eldin Salah Eldin | 20230287 | Patient appointments, 503 tests |
+| Caroline Ayman Ishaaq | 20230292 | Billing cancel, demo data and Tests |
+| Noran Mohamed Mokhtar | 20230451 | Notification types, doctor-day endpoint and Tests |
+
+
+### Cancel, complete and reschedule (Appointment Service)
+All three change the appointment first and **undo it if a service they depend on is down**, so nothing is left half done. Each reply is the updated appointment plus `"notification": "SENT"` or `"FAILED"` (a notification problem never fails the action).
+
+| Endpoint | Steps | If a service is down |
+| :--- | :--- | :--- |
+| `PUT /api/appointments/{id}/cancel` | status → `CANCELLED`, release slot (Doctor), cancel invoice (Billing), notify | Doctor down: appointment stays `CONFIRMED`. Billing down: slot is reserved again, appointment back to `CONFIRMED`. Both answer `503` |
+| `PUT /api/appointments/{id}/complete` | status → `COMPLETED`, `+1` completed visit (Patient, this is how the loyalty discount is reached), notify | Patient down: appointment stays `CONFIRMED`, `503`, the visit is not lost |
+| `PUT /api/appointments/{id}/reschedule` (F2, bonus) | `{"new_slot_id": n}`, same doctor only: reserve new slot, release old slot, update appointment, notify (the invoice does not change) | Doctor down: nothing changes, `503` |
+
+Errors: `404 NOT_FOUND` unknown id, `409 INVALID_STATUS` if not `CONFIRMED`, `409 SLOT_NOT_AVAILABLE` (reschedule to a taken slot), `400 VALIDATION_ERROR` (missing, same, or other-doctor slot).
+
+* `GET /api/appointments?doctor_id=1&date=2026-12-27` (F1): that day's appointments with `patient_name`, `slot_date`, `start_time` (slots come from Doctor, names from Patient; `503` if either is down).
+* `GET /api/patients/{id}/appointments` (Patient Service): profile + the appointments list from the Appointment Service (`503` if it is down).
+* `PUT /api/billing/invoices/{appointment_id}/cancel`: `200` with status `CANCELLED`, `409` if already cancelled, `404` if none.
+
+### Web app pages added in Phase 3
+| Page / Servlet | What it does |
+| :--- | :--- |
+| `myappointments.jsp` + `MyAppointmentsServlet` (`/myappointments`) | The patient's appointments (doctor, room, date, time, status) from Patient `.../appointments`; **Cancel** and **Reschedule** buttons on `CONFIRMED` ones |
+| `CancelServlet` (`POST /cancel`) | Calls Appointment `cancel`; only the owner can cancel |
+| `reschedule.jsp` + `RescheduleServlet` (`/reschedule`) | F2: choose another free slot of the same doctor and call Appointment `reschedule` |
+| `doctor.jsp` + `DoctorDashboardServlet` (`/dashboard`) | F1: pick a doctor and a date, see that day's appointments with patient names, press **Mark completed** (Appointment `complete`) |
+| `error.jsp` | Shows the service's `error.message`; "This service is temporarily unavailable, please try again" when a service is down. No stack trace is ever shown |
+
+Helpers: `ApiClient` (HttpClient wrapper), `BaseServlet` (session check, ownership check, flash message), `Html.esc` (all values are HTML-escaped).
+
+### How to check Phase 3 by hand
+1. Log in, book two slots, open **My appointments**: both show `CONFIRMED`.
+2. **Reschedule** one: it moves to the new slot and the old slot is free again. **Cancel** the other: status `CANCELLED`, slot can be booked again, invoice `CANCELLED`.
+3. Open **Doctor dashboard**, choose the doctor and the date, press **Mark completed**: status `COMPLETED` and the patient's `completed_visits` goes up by 1 (after 3 visits the loyalty discount appears in the price).
+4. Stop one service (for example Billing) and press **Cancel**: a friendly error is shown and the appointment is still `CONFIRMED`.
+
+---
+
 ## Repository Layout
 ```
 database/    schema.sql, sample_data.sql, create_user.sql
 services/    doctor, Billing, Patient, Appointment, Notification
+             test-all-2/ (503 test matrix script + 503_test_log.md)
 webapp/      JSP / Servlet project (Maven)
-postman/     medibook-9.postman_collection.json (all phases)
+postman/     medibook-9.postman_collection.json (all 3 phases, the only collection)
 ```

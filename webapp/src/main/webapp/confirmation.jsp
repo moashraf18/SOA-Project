@@ -64,6 +64,6 @@
     <% } %>
 </div>
 
-<a href="doctors">&larr; Back to doctors</a>
+<a href="myappointments">My appointments</a> &nbsp;|&nbsp; <a href="doctors">&larr; Back to doctors</a>
 </body>
 </html>
